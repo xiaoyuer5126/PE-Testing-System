@@ -122,7 +122,7 @@ def test_full_flow(admin, teacher):
     r = teacher.post(f"/api/classes/{cid}/cells", json={"changes": [
         {"enrollment_id": e1, "field": "a_raw", "value": "2:50"},
         {"enrollment_id": e1, "field": "b_raw", "value": "273cm"},
-        {"enrollment_id": e1, "field": "skill", "value": "55.5"},
+        {"enrollment_id": e1, "field": "skill", "value": "55.25"},
         {"enrollment_id": e1, "field": "regular", "value": "9"},
         {"enrollment_id": e2, "field": "a_raw", "value": "3分40秒"},
         {"enrollment_id": e2, "field": "skill", "value": "61"},          # 超范围，拦截
@@ -133,7 +133,7 @@ def test_full_flow(admin, teacher):
     assert ok[(e2, "skill")] is False and ok[(e3, "a_raw")] is False and ok[(e1, "a_raw")] is True
     row1 = next(x for x in r["rows"] if x["enrollment_id"] == e1)
     assert row1["display"]["a"]["score"] == 107 and row1["display"]["a"]["bonus"] == 7
-    assert row1["subtotal"] == 31.4 and row1["total"] == 95.9
+    assert row1["subtotal"] == 31.4 and row1["total"] == 95.7  # 31.4＋55.25＋9＝95.65，四舍五入到 95.7
     assert row1["display"]["a"]["raw_text"] == "2'50\""
     row3 = next(x for x in r["rows"] if x["enrollment_id"] == e3)
     assert row3["display"]["b"]["status_display"] == "免测"
@@ -237,7 +237,8 @@ def test_full_flow(admin, teacher):
     assert [c.value for c in ws[2]][5:9] == ["成绩", "得分", "成绩", "得分"]
     assert [c.value for c in ws[3]][1] == "2023200003"  # 默认照网页按学号排序
     first = next([c.value for c in row] for row in ws.iter_rows(min_row=3) if row[1].value == "2026200001")
-    assert first[1:6] == ["2026200001", "男", "张一", 95.9, "2'50\""] and first[6] == 107
+    assert first[1:6] == ["2026200001", "男", "张一", 95.7, "2'50\""] and first[6] == 107
+    assert first[10] == 55.25  # 运动技能两位小数原样导出
     assert first[0] in (1, 2, 3, 4, 5)
     assert "评分表版本" in [c.value for c in wb["说明"]["A"]]
 
@@ -247,7 +248,7 @@ def test_full_flow(admin, teacher):
     ws = wb.active
     for row in ws.iter_rows(min_row=2):
         if row[0].value == "2025200002":
-            row[5].value = 48     # 运动技能评定
+            row[5].value = 48.25  # 运动技能评定，两位小数
             row[6].value = "8.5"  # 平时成绩
     buf = io.BytesIO()
     wb.save(buf)
@@ -255,7 +256,7 @@ def test_full_flow(admin, teacher):
     assert up["students"] >= 1 and not up["errors"] and up["fills"]
     cm = teacher.post(f"/api/classes/{cid}/upload/commit", json={"token": up["token"]}).json()
     d = teacher.get(f"/api/classes/{cid}").json()
-    assert next(x for x in d["rows"] if x["enrollment_id"] == e2)["values"]["skill"] == 48
+    assert next(x for x in d["rows"] if x["enrollment_id"] == e2)["values"]["skill"] == 48.25
     assert teacher.post(f"/api/classes/{cid}/upload/{cm['batch']}/revert").status_code == 200
     d = teacher.get(f"/api/classes/{cid}").json()
     assert next(x for x in d["rows"] if x["enrollment_id"] == e2)["values"]["skill"] is None
@@ -357,7 +358,7 @@ def test_excellent_rate(admin):
     assert e["excellent"] == 2 and e["roster"] == 4 and e["rate"] == 0.5 and e["over"]
     sid = next(s["id"] for s in admin.get("/api/semesters").json() if s["code"] == "2026-2027-1")
     c1 = next(c for c in admin.get(f"/api/semesters/{sid}/classes?scope=all").json()["classes"] if c["class_no"] == "C001")
-    assert c1["excellent"] >= 1  # 张一总评 95.9
+    assert c1["excellent"] >= 1  # 张一总评 95.7
     x = admin.get(f"/api/classes/{c1['id']}/export")
     info = openpyxl.load_workbook(io.BytesIO(x.content))["说明"]
     assert any(str(r[0].value).startswith("优秀率 C001") for r in info.iter_rows())
