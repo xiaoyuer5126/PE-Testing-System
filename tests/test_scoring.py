@@ -150,3 +150,20 @@ def test_status_list_and_legacy_names():
                         values={"a_status": "课上未测", "b_raw": 273, "skill": 50, "regular": 8})
     assert out["slots"]["a"]["score"] == 0 and out["slots"]["a"]["display"] == "课上未测"
     assert out["subtotal"] == 10.0 and out["total"] == 68.0
+
+
+@pytest.mark.parametrize("text,val", [("55.25", 55.25), ("55.2", 55.2), ("48", 48), ("０.０５", 0.05), ("60分", 60)])
+def test_skill_two_decimals(text, val):
+    assert s.score_parse_simple(text, 0, 60, "运动技能评定", decimals=2) == val
+
+
+@pytest.mark.parametrize("text", ["55.255", "60.01", "abc"])
+def test_skill_two_decimals_rejects(text):
+    with pytest.raises(s.ParseError):
+        s.score_parse_simple(text, 0, 60, "运动技能评定", decimals=2)
+
+
+def test_regular_keeps_half_step():
+    assert s.score_parse_simple("8.5", 0, 10, "平时成绩") == 8.5
+    with pytest.raises(s.ParseError):
+        s.score_parse_simple("8.25", 0, 10, "平时成绩")

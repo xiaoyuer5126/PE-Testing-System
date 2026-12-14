@@ -140,7 +140,8 @@ def fmt_raw(item: str, v: float | None) -> str:
     return f"{v:g}"
 
 
-def score_parse_simple(text, lo: float, hi: float, name: str) -> float:
+def score_parse_simple(text, lo: float, hi: float, name: str, decimals: int | None = None) -> float:
+    """解析一个分数。decimals 为 None 时只收整数或 0.5 分步进；给了位数就收不超过该位数的小数，多了直接拒绝，不替人舍入。"""
     s = clean(text)
     s = s.rstrip("分")
     if not re.fullmatch(r"\d+(?:\.\d+)?", s):
@@ -148,8 +149,11 @@ def score_parse_simple(text, lo: float, hi: float, name: str) -> float:
     v = float(s)
     if v < lo or v > hi:
         raise ParseError(f"{name}应在 {lo:g}—{hi:g} 之间")
-    if (v * 2) != int(v * 2):
-        raise ParseError(f"{name}只支持整数或 0.5 分步进")
+    if decimals is None:
+        if (v * 2) != int(v * 2):
+            raise ParseError(f"{name}只支持整数或 0.5 分步进")
+    elif Decimal(s) != Decimal(s).quantize(Decimal(1).scaleb(-decimals)):
+        raise ParseError(f"{name}最多保留 {decimals} 位小数")
     return v
 
 
@@ -281,7 +285,8 @@ def compute_row(*, gender: str | None, band: str | None, config: dict, values: d
         out["complete"] = False
     # 总成绩同样要四项都齐（体测小计＋运动技能＋平时成绩）才出数
     if sub_ready and config["slots"] and skill is not None and regular is not None:
-        out["total"] = d1((out["subtotal"] or 0) + skill + regular)
+        # 用十进制相加，免得 0.05 这类边界被浮点误差舍错
+        out["total"] = d1(float(sum(Decimal(str(x)) for x in (out["subtotal"] or 0, skill, regular))))
     return out
 
 

@@ -230,7 +230,8 @@ function segSpec(C, item, field) {
   if (field === "skill" || field === "regular") {
     const max = Math.round((field === "skill" ? C.d.config.skill_weight : C.d.config.regular_weight) * 100);
     const n = String(max).length;
-    return { segs: [{ n, max: n + 2, dec: true, after: `/${max}`, full: () => false }],
+    // 运动技能可到两位小数（55.25），平时成绩到 0.5 分（8.5）
+    return { segs: [{ n, max: n + (field === "skill" ? 3 : 2), dec: true, after: `/${max}`, full: () => false }],
       join: (a) => a[0], split: (t) => [String(t ?? "")] };
   }
   if (item === "run1000" || item === "run800") {
@@ -396,7 +397,7 @@ function rowHtml(C, r, no) {
     const sp = segSpec(C, slot ? slot.item : null, field); const parts = sp.split(val);
     // 不在格子下面加说明，免得行高跟着变；错误原因放在鼠标悬停提示里
     const tip = err || (slot && !r.gender_code ? "性别待确认，暂不能录入" : (slot && slot.item_label) || "");
-    const inputs = sp.segs.map((s, i) => `<input class="sg" data-i="${i}" value="${esc(parts[i] ?? "")}" style="width:${(s.max || s.n) > s.n && !s.neg && s.after.startsWith("/") ? s.n + 3 : Math.max(s.n, 1) + 0.9}ch" maxlength="${s.max || s.n}" inputmode="${s.dec ? "decimal" : "numeric"}" ${ro ? "readonly" : ""} autocomplete="off"><span class="sx">${esc(s.after)}</span>`).join("");
+    const inputs = sp.segs.map((s, i) => `<input class="sg" data-i="${i}" value="${esc(parts[i] ?? "")}" style="width:${(s.max || s.n) > s.n && !s.neg && s.after.startsWith("/") ? s.max + 1 : Math.max(s.n, 1) + 0.9}ch" maxlength="${s.max || s.n}" inputmode="${s.dec ? "decimal" : "numeric"}" ${ro ? "readonly" : ""} autocomplete="off"><span class="sx">${esc(s.after)}</span>`).join("");
     return `<td class="in ${err ? "bad" : ""} ${ro ? "ro" : ""}"><div class="seg" data-e="${r.enrollment_id}" data-f="${field}" title="${esc(tip)}">${inputs}</div></td>`;
   };
   const scoreCell = (k) => {
