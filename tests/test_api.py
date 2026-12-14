@@ -234,11 +234,11 @@ def test_full_flow(admin, teacher):
     wb = openpyxl.load_workbook(io.BytesIO(r.content))
     ws = wb["成绩"]
     assert [c.value for c in ws[1]][:6] == ["序号", "学号", "性别", "姓名", "总成绩", "1000米跑/800米跑"]
-    assert [c.value for c in ws[2]][5:9] == ["成绩", "得分", "成绩", "得分"]
+    assert [c.value for c in ws[2]][5:10] == ["成绩", "得分", "计入课程得分", "成绩", "得分"]
     assert [c.value for c in ws[3]][1] == "2023200003"  # 默认照网页按学号排序
     first = next([c.value for c in row] for row in ws.iter_rows(min_row=3) if row[1].value == "2026200001")
-    assert first[1:6] == ["2026200001", "男", "张一", 95.7, "2'50\""] and first[6] == 107
-    assert first[10] == 55.25  # 运动技能两位小数原样导出
+    assert first[1:6] == ["2026200001", "男", "张一", 95.7, "2'50\""] and first[6] == first[7] == 107
+    assert first[12] == 55.25  # 运动技能两位小数原样导出
     assert first[0] in (1, 2, 3, 4, 5)
     assert "评分表版本" in [c.value for c in wb["说明"]["A"]]
 

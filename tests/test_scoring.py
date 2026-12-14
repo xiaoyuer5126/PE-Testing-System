@@ -39,7 +39,46 @@ def test_low_is_better_and_boundaries():
     assert s.item_score("run1000", "M", "12", 197.1)["score"] == 95
     assert s.item_score("run1000", "M", "12", 372)["score"] == 10  # 6'12"
     r = s.item_score("run1000", "M", "12", 372.1)
-    assert r["score"] == 0 and r["below_min"]
+    assert r["score"] == 0 and r["below_min"]  # 国标分不变
+    assert s.course_score(r) == 9  # 计入课程的分平滑过渡
+
+
+def test_endurance_smoothing_below_10():
+    # 男1000米大一大二10分档6'12"：每慢5秒扣1分，压线算达到，6'57"还有1分，再慢就是0分
+    cases = {372: 10, 372.1: 9, 377: 9, 377.1: 8, 392: 6, 412: 2, 417: 1, 417.1: 0, 422: 0, 600: 0}
+    for v, want in cases.items():
+        r = s.item_score("run1000", "M", "12", v)
+        assert s.course_score(r) == want, v
+        assert r["score"] == (10 if v <= 372 else 0), v  # 国标分不受影响
+    assert s.course_score(s.item_score("run1000", "M", "34", 370 + 5 * 3)) == 7  # 大三大四10分档6'10"
+    # 女800米大一大二10分档5'24"，大三大四5'22"
+    assert s.course_score(s.item_score("run800", "F", "12", 325)) == 9
+    assert s.course_score(s.item_score("run800", "F", "12", 369)) == 1
+    assert s.course_score(s.item_score("run800", "F", "12", 369.1)) == 0
+    assert s.course_score(s.item_score("run800", "F", "34", 322 + 5 * 9)) == 1
+    # 10分档以上（含加分）计入课程的分就是国标分
+    assert s.course_score(s.item_score("run1000", "M", "12", 170)) == 107
+
+
+def test_smoothing_only_for_endurance_run():
+    # 其他项目低于10分档仍记0分
+    for args in [("run50", "M", "12", 10.2), ("long_jump", "M", "12", 182), ("pull_up", "M", "12", 4),
+                 ("sit_up", "F", "12", 15)]:
+        r = s.item_score(*args)
+        assert r["score"] == 0 and s.course_score(r) == 0
+
+
+def test_smoothing_flows_into_total():
+    cfg = s.default_config("autumn")
+    row = s.compute_row(gender="M", band="12", config=cfg,
+                        values={"a_raw": 381, "b_raw": 248, "skill": 50, "regular": 9})  # 1000米6'21"→8分
+    a = row["slots"]["a"]
+    assert (a["score"], a["folded"], a["course_score"], a["course_folded"]) == (0, 0, 8, 1.6)
+    assert row["subtotal"] == 8.0 and row["course_subtotal"] == 9.6 and row["total"] == 68.6
+    # 课上未测仍记0分，两份小计一样
+    row = s.compute_row(gender="M", band="12", config=cfg,
+                        values={"a_raw": None, "a_status": "课上未测", "b_raw": 248, "skill": 50, "regular": 9})
+    assert row["subtotal"] == row["course_subtotal"] == 8.0 and row["total"] == 67.0
 
 
 def test_bonus_running():

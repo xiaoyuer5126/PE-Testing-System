@@ -15,17 +15,33 @@ def _status_text(d):
     return d["status_display"] or ("" if d["status"] == "正常" else d["status"])
 
 
+COURSE_NOTE = ("耐力跑（男1000米、女800米）慢于10分档后，计入课程成绩时每慢5秒扣1分、扣到0分为止；"
+               "单项得分、折算分、体测小计仍是国标分（上报用），标“计入课程”的列是算课程总成绩用的分，"
+               "课程总成绩＝体测小计（计入课程）＋运动技能评定＋平时成绩。")
+
+
+def smooth_keys(cfg) -> list[str]:
+    """配置里含耐力跑（有平滑过渡）的体测项目；这些项目导出时多一列“计入课程得分”。"""
+    return [s["key"] for s in cfg["slots"] if any(it in scoring.SMOOTH_STEP for it in s["items"].values())]
+
+
 def score_headers(cfg):
     heads = ["学年学期", "教学班号", "教学班名称", "学号", "姓名", "性别", "学院", "专业", "上课班级", "当前年级", "适用标准档"]
+    sk = smooth_keys(cfg)
     for slot in cfg["slots"]:
         lab = slot.get("label", slot["key"])
         heads += [f"{lab}项目", f"{lab}原始成绩", f"{lab}特殊状态", f"{lab}单项得分（含加分）", f"{lab}加分",
                   f"{lab}折算分"]
-    heads += ["体测小计", "运动技能评定", "平时成绩", "课程总成绩", "成绩状态", "备注"]
+        if slot["key"] in sk:
+            heads.append(f"{lab}计入课程得分")
+    heads += ["体测小计"] + (["体测小计（计入课程）"] if sk else [])
+    heads += ["运动技能评定", "平时成绩", "课程总成绩", "成绩状态", "备注"]
     return heads
 
 
-def row_values(sem: Semester, c: TeachingClass, r: dict, cfg) -> list:
+def row_values(sem: Semester, c: TeachingClass, r: dict, cfg, sk: list[str] | None = None) -> list:
+    """sk：表头里有“计入课程得分”列的项目，按导出表头的配置给，免得各班配置不同时错列。"""
+    sk = smooth_keys(cfg) if sk is None else sk
     vals = [sem.name, c.class_no, c.class_name, r["student_no"], r["name"], r["gender"], r["college"], r["major"],
             r["class_label"], f"大{r['grade_num']}" if r["grade_num"] else "待确认", r["band_label"]]
     statuses = []
@@ -35,13 +51,16 @@ def row_values(sem: Semester, c: TeachingClass, r: dict, cfg) -> list:
         if st:
             statuses.append(f"{d['item_label'] or slot.get('label')}{st}")
         vals += [d["item_label"], d["raw_text"], st, d["score"], d["bonus"] or None, d["folded"]]
+        if slot["key"] in sk:
+            vals.append(d.get("course_score"))
     course = r.get("course_status") or "正常"
     if course != "正常":
         statuses.insert(0, f"课程{course}")
     overall = "正常" if not statuses else "；".join(statuses)
     if not r["complete"] and not statuses:
         overall = "未录完"
-    vals += [r["subtotal"], r["values"]["skill"], r["values"]["regular"], total_cell(r), overall,
+    vals += [r["subtotal"]] + ([r.get("course_subtotal")] if sk else [])
+    vals += [r["values"]["skill"], r["values"]["regular"], total_cell(r), overall,
              r["values"].get("note") or ""]
     return vals
 
@@ -63,9 +82,10 @@ def build_workbook(sem: Semester, sections: list[tuple[TeachingClass, list[dict]
         cell.font = Font(bold=True)
         cell.fill = PatternFill("solid", fgColor="DDEBF7")
         cell.alignment = Alignment(wrap_text=True, vertical="center")
+    sk0 = smooth_keys(cfg0)
     for c, rows, cfg in sections:
         for r in rows:
-            ws.append(row_values(sem, c, r, cfg))
+            ws.append(row_values(sem, c, r, cfg, sk0))
     for i, h in enumerate(heads, start=1):
         ws.column_dimensions[get_column_letter(i)].width = max(10, min(24, len(h) * 2))
     total_col = heads.index("课程总成绩") + 1
@@ -89,7 +109,8 @@ def build_workbook(sem: Semester, sections: list[tuple[TeachingClass, list[dict]
     info.append(["导出时间", now().strftime("%Y-%m-%d %H:%M:%S")])
     info.append(["导出人", exporter])
     info.append(["口径", "折算分保留两位小数；体测小计保留两位小数；课程总成绩四舍五入保留一位小数。"
-                        "免测不参与换算；缓测计为缺项；课上未测、违纪记0分。"])
+                        "免测不参与换算；缓测计为缺项；课上未测、违纪记0分。"
+                        + (COURSE_NOTE if sk0 else "")])
     info.column_dimensions["A"].width = 36
     info.column_dimensions["B"].width = 90
     buf = io.BytesIO()
@@ -186,13 +207,24 @@ def build_class_workbook(sem: Semester, c: TeachingClass, rows: list[dict], cfg,
     for slot in cfg["slots"]:
         its = list(dict.fromkeys(slot["items"].values()))
         names.append("/".join(scoring.item_label(it) for it in its) or slot.get("label", slot["key"]))
-    top = ["序号", "学号", "性别", "姓名", "总成绩", names[0], None, names[1], None, "体测小计", "运动技能", "平时成绩"]
+    sk = smooth_keys(cfg)
+    # 第一行项目名（每个项目占“成绩、得分”两列，耐力跑再加一列“计入课程”），第二行子表头
+    top, sub, groups = ["序号", "学号", "性别", "姓名", "总成绩"], [None] * 5, []
+    for slot, name in zip(cfg["slots"], names):
+        subs = ["成绩", "得分"] + (["计入课程得分"] if slot["key"] in sk else [])
+        groups.append((len(top) + 1, len(subs)))
+        top += [name] + [None] * (len(subs) - 1)
+        sub += subs
+    tail = ["体测小计"] + (["体测小计（计入课程）"] if sk else []) + ["运动技能", "平时成绩"]
+    sub_col = len(top) + 1
+    top += tail
+    sub += [None] * len(tail)
     ws.append(top)
-    ws.append([None] * 5 + ["成绩", "得分", "成绩", "得分"] + [None] * 3)
-    for col in (1, 2, 3, 4, 5, 10, 11, 12):
+    ws.append(sub)
+    for col in list(range(1, 6)) + list(range(sub_col, len(top) + 1)):
         ws.merge_cells(start_row=1, start_column=col, end_row=2, end_column=col)
-    ws.merge_cells(start_row=1, start_column=6, end_row=1, end_column=7)
-    ws.merge_cells(start_row=1, start_column=8, end_row=1, end_column=9)
+    for start, n in groups:
+        ws.merge_cells(start_row=1, start_column=start, end_row=1, end_column=start + n - 1)
     for row in ws.iter_rows(min_row=1, max_row=2):
         for cell in row:
             _head_style(cell)
@@ -203,18 +235,23 @@ def build_class_workbook(sem: Semester, c: TeachingClass, rows: list[dict], cfg,
             st = r["values"].get(f"{slot['key']}_status") or "正常"
             raw = st if st != "正常" else (d["raw_text"] or None)
             line += [raw, d["score"]]
-        line += [r["subtotal"], r["values"]["skill"], r["values"]["regular"]]
+            if slot["key"] in sk:
+                line.append(d.get("course_score"))
+        line += [r["subtotal"]] + ([r.get("course_subtotal")] if sk else [])
+        line += [r["values"]["skill"], r["values"]["regular"]]
         ws.append(line)
     for row in ws.iter_rows(min_row=3, min_col=5, max_col=5):
         for cell in row:
             cell.number_format = "0.0"
-    for row in ws.iter_rows(min_row=3, min_col=10, max_col=10):
-        for cell in row:
-            cell.number_format = "0.00"
+    for col in range(sub_col, sub_col + (2 if sk else 1)):
+        for row in ws.iter_rows(min_row=3, min_col=col, max_col=col):
+            for cell in row:
+                cell.number_format = "0.00"
     for row in ws.iter_rows(min_row=3, min_col=2, max_col=2):
         for cell in row:
             cell.number_format = "@"
-    for i, w in enumerate([6, 13, 6, 10, 8, 10, 7, 10, 7, 9, 9, 9], start=1):
+    for i, h in enumerate(sub, start=1):
+        w = [6, 13, 6, 10, 8][i - 1] if i <= 5 else (10 if h == "成绩" else 7 if h == "得分" else 9)
         ws.column_dimensions[get_column_letter(i)].width = w
     ws.freeze_panes = "C3"
     info = wb.create_sheet("说明")
@@ -233,7 +270,8 @@ def build_class_workbook(sem: Semester, c: TeachingClass, rows: list[dict], cfg,
     info.append(["导出时间", now().strftime("%Y-%m-%d %H:%M:%S")])
     info.append(["导出人", exporter])
     info.append(["口径", "折算分保留两位小数；体测小计保留两位小数；课程总成绩四舍五入保留一位小数。"
-                        "课程成绩标了缓考、缺考、退课、休学、选课未修的，总成绩格写状态。"])
+                        "课程成绩标了缓考、缺考、退课、休学、选课未修的，总成绩格写状态。"
+                        + (COURSE_NOTE if sk else "")])
     info.column_dimensions["A"].width = 24
     info.column_dimensions["B"].width = 90
     buf = io.BytesIO()
