@@ -126,10 +126,13 @@ def test_full_flow(admin, teacher):
         {"enrollment_id": e1, "field": "regular", "value": "9"},
         {"enrollment_id": e2, "field": "a_raw", "value": "3分40秒"},
         {"enrollment_id": e2, "field": "skill", "value": "61"},          # 超范围，拦截
+        {"enrollment_id": e2, "field": "regular", "value": "8.25"},      # 平时成绩两位小数
+        {"enrollment_id": e3, "field": "regular", "value": "8.255"},     # 超过两位，拦截
         {"enrollment_id": e3, "field": "a_raw", "value": "abc"},         # 无法解析
         {"enrollment_id": e3, "field": "b_status", "value": "免测"},
     ]}).json()
     ok = {(x["enrollment_id"], x["field"]): x["ok"] for x in r["results"]}
+    assert ok[(e2, "regular")] is True and ok[(e3, "regular")] is False
     assert ok[(e2, "skill")] is False and ok[(e3, "a_raw")] is False and ok[(e1, "a_raw")] is True
     row1 = next(x for x in r["rows"] if x["enrollment_id"] == e1)
     assert row1["display"]["a"]["score"] == 107 and row1["display"]["a"]["bonus"] == 7
@@ -239,6 +242,8 @@ def test_full_flow(admin, teacher):
     first = next([c.value for c in row] for row in ws.iter_rows(min_row=3) if row[1].value == "2026200001")
     assert first[1:6] == ["2026200001", "男", "张一", 95.7, "2'50\""] and first[6] == first[7] == 107
     assert first[12] == 55.25  # 运动技能两位小数原样导出
+    second = next([c.value for c in row] for row in ws.iter_rows(min_row=3) if row[1].value == "2025200002")
+    assert second[13] == 8.25  # 平时成绩两位小数原样导出
     assert first[0] in (1, 2, 3, 4, 5)
     assert "评分表版本" in [c.value for c in wb["说明"]["A"]]
 

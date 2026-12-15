@@ -40,8 +40,8 @@ def excellence(rows: list[dict]) -> dict:
             "over": bool(n) and ex / n > EXCELLENT_WARN}
 
 
-# 运动技能评定允许两位小数（如 55.25）；平时成绩仍是整数或 0.5 分
-SKILL_DECIMALS = 2
+# 运动技能评定和平时成绩都允许两位小数（如 55.25、8.25），多了直接拒绝
+SCORE_DECIMALS = 2
 INPUT_FIELDS = ("a_raw", "a_status", "b_raw", "b_status", "skill", "regular", "note", "course_status")
 # 体测锁定（教师提交后，或体育部按学期锁定后）锁的只是两项体测的成绩和特殊状态
 PE_FIELDS = ("a_raw", "a_status", "b_raw", "b_status")
@@ -232,9 +232,10 @@ def parse_cell(field: str, text, cfg: dict, gender: str | None):
         return scoring.parse_raw(item, text)
     if field == "skill":
         return scoring.score_parse_simple(text, 0, round(cfg.get("skill_weight", 0.6) * 100, 1), "运动技能评定",
-                                          decimals=SKILL_DECIMALS)
+                                          decimals=SCORE_DECIMALS)
     if field == "regular":
-        return scoring.score_parse_simple(text, 0, round(cfg.get("regular_weight", 0.1) * 100, 1), "平时成绩")
+        return scoring.score_parse_simple(text, 0, round(cfg.get("regular_weight", 0.1) * 100, 1), "平时成绩",
+                                          decimals=SCORE_DECIMALS)
     if field in ("a_status", "b_status"):
         text = scoring.normalize_status(str(text).strip())
         if text not in scoring.STATUSES:
