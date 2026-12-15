@@ -230,8 +230,8 @@ function segSpec(C, item, field) {
   if (field === "skill" || field === "regular") {
     const max = Math.round((field === "skill" ? C.d.config.skill_weight : C.d.config.regular_weight) * 100);
     const n = String(max).length;
-    // 运动技能可到两位小数（55.25），平时成绩到 0.5 分（8.5）
-    return { segs: [{ n, max: n + (field === "skill" ? 3 : 2), dec: true, after: `/${max}`, full: () => false }],
+    // 运动技能和平时成绩都可到两位小数（55.25、8.25）
+    return { segs: [{ n, max: n + 3, dec: true, after: `/${max}`, full: () => false }],
       join: (a) => a[0], split: (t) => [String(t ?? "")] };
   }
   if (item === "run1000" || item === "run800") {

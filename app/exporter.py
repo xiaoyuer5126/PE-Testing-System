@@ -134,11 +134,9 @@ def _example_raw(slot: dict) -> str:
     return "；".join(out) or "写数字"
 
 
-def _example_score(weight: float, two_decimals: bool = False) -> str:
+def _example_score(weight: float) -> str:
     hi = weight * 100
-    if two_decimals:
-        return f"{min(round(hi * 0.85) + 0.25, hi):g}（0—{hi:g}分，最多两位小数）"
-    return f"{round(hi * 0.85 * 2) / 2:g}（0—{hi:g}分，可到0.5分）"
+    return f"{min(round(hi * 0.85) + 0.25, hi):g}（0—{hi:g}分，最多两位小数）"
 
 
 def build_template(sem: Semester, c: TeachingClass, rows: list[dict], cfg) -> bytes:
@@ -156,7 +154,7 @@ def build_template(sem: Semester, c: TeachingClass, rows: list[dict], cfg) -> by
     ws.append(heads)
     for cell in ws[1]:
         cell.font = Font(bold=True)
-    ws.append(["示例", "示例", "男", _example_raw(sa), _example_raw(sb), _example_score(cfg.get("skill_weight", 0.6), two_decimals=True),
+    ws.append(["示例", "示例", "男", _example_raw(sa), _example_raw(sb), _example_score(cfg.get("skill_weight", 0.6)),
                _example_score(cfg.get("regular_weight", 0.1))])
     for r in rows:
         v = r["values"]
