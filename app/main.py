@@ -1,6 +1,7 @@
 """体育成绩录入平台 Web 入口。"""
 from __future__ import annotations
 
+import hashlib
 import io
 import re
 import uuid
@@ -11,7 +12,7 @@ from urllib.parse import quote
 
 import openpyxl
 from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -23,6 +24,32 @@ from .models import (AuditLog, Enrollment, GradeCorrection, ScoreHistory, ScoreR
                      Student, TeachingClass, User, init_db, now)
 
 STATIC = Path(__file__).parent / "static"
+
+
+def _code_version() -> str:
+    """按 app 目录下全部代码、前端文件和评分表的内容算版本号：任何一处改了，重启后版本号就变。"""
+    h = hashlib.sha256()
+    root = Path(__file__).parent
+    for f in sorted(root.rglob("*")):
+        if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc":
+            h.update(f.relative_to(root).as_posix().encode())
+            h.update(b"\0")
+            h.update(f.read_bytes())
+    return h.hexdigest()[:12]
+
+
+APP_VERSION = _code_version()
+
+
+def _index_html() -> str:
+    """首页：前端文件地址带上版本号，浏览器换了版本一定重新取；页面里记下自己的版本号，供提示更新用。"""
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    for name in ("app.js", "style.css", "logo.svg"):
+        html = html.replace(f'"/static/{name}"', f'"/static/{name}?v={APP_VERSION}"')
+    return html.replace("<head>", f'<head>\n<meta name="app-version" content="{APP_VERSION}">', 1)
+
+
+INDEX_HTML = _index_html()
 
 @asynccontextmanager
 async def lifespan(_app):
@@ -44,8 +71,14 @@ async def security_headers(request: Request, call_next):
     resp.headers.setdefault("Referrer-Policy", "same-origin")
     if config.HTTPS_ONLY:
         resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
-    if request.url.path.startswith("/api/"):
+    path = request.url.path
+    if path.startswith("/api/"):
         resp.headers.setdefault("Cache-Control", "no-store")
+        # 已打开的页面拿它和自己加载时的版本比，不一致就提示刷新
+        resp.headers["X-App-Version"] = APP_VERSION
+    elif path.startswith("/static/"):
+        # 每次先向服务器确认（文件没变只回 304），不让浏览器直接用旧文件
+        resp.headers.setdefault("Cache-Control", "no-cache")
     return resp
 
 
@@ -61,7 +94,13 @@ def index(request: Request, code: str = "", state: str = ""):
             return sso_callback(request, code, state, db)
         finally:
             db.close()
-    return FileResponse(STATIC / "index.html")
+    return HTMLResponse(INDEX_HTML, headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/version")
+def app_version():
+    # 不用登录：登录页也要能发现版本变了；只回一个哈希，不暴露别的
+    return {"version": APP_VERSION}
 
 
 # ================================================================= 登录

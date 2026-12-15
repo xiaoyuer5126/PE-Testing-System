@@ -11,6 +11,7 @@ async function api(path, opts = {}) {
   if (opts.body instanceof FormData) o.body = opts.body;
   else if (opts.body !== undefined) { o.body = JSON.stringify(opts.body); o.headers["Content-Type"] = "application/json"; }
   const r = await fetch(path, o);
+  checkVersion(r.headers.get("X-App-Version"));
   if (r.status === 401) { location.hash = "#/login"; throw new Error("请先登录"); }
   const ct = r.headers.get("content-type") || "";
   const data = ct.includes("json") ? await r.json() : await r.blob();
@@ -61,6 +62,43 @@ async function download(path, body) {
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   } catch (e) { toast(e.message, true); }
 }
+
+/* ------------------------------------------------------------ 版本更新提示
+   服务器换了新代码后，已打开的页面还在跑旧前端。每次接口响应都带版本号，另外每 5 分钟、
+   切回本页时再问一次；不一致就在顶部挂提示，由老师自己点刷新，不自动刷新，免得打断录入。 */
+const PAGE_VERSION = ($('meta[name="app-version"]') || {}).content || "";
+const VERSION_POLL = 5 * 60 * 1000;
+function checkVersion(v) {
+  if (!v || !PAGE_VERSION || v === PAGE_VERSION) return;
+  state.newVersion = v;
+  if (Date.now() < (state.updateSnoozed || 0)) return;
+  let bar = $("#updateBar");
+  if (!bar) {
+    bar = document.createElement("div"); bar.id = "updateBar"; bar.className = "update-bar"; bar.setAttribute("role", "status");
+    bar.innerHTML = `<span>系统已更新，刷新页面后才能用上新版本。刷新前会先保存表格里的修改；“更多”等弹窗里没点保存的内容请先保存。</span>
+      <button class="primary" id="updateReload">保存并刷新</button><button id="updateLater">稍后</button>`;
+    document.body.insertBefore(bar, $("#app"));
+    $("#updateReload").onclick = reloadForUpdate;
+    $("#updateLater").onclick = () => { bar.remove(); state.updateSnoozed = Date.now() + 30 * 60 * 1000; };
+  }
+}
+async function reloadForUpdate() {
+  const C = state.cls;
+  if (C && C.flush) {
+    try { commitActive(C); } catch (_) { /* 没有正在编辑的格子 */ }
+    await C.flush();
+    // 没存上的修改已暂存在本机，刷新后自动补存；浏览器还会按离开页面的提醒再问一次
+  }
+  location.reload();
+}
+async function pollVersion() {
+  try {
+    const r = await fetch("/api/version", { credentials: "same-origin", cache: "no-store" });
+    if (r.ok) checkVersion((await r.json()).version);
+  } catch (_) { /* 断网时不提示，下次再问 */ }
+}
+setInterval(pollVersion, VERSION_POLL);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pollVersion(); });
 
 /* ------------------------------------------------------------ 路由 */
 const routes = [

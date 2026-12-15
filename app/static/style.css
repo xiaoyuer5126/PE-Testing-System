@@ -73,6 +73,8 @@ table.grid td.in.ro input{color:#999}
 .toast{position:fixed;top:64px;left:50%;transform:translateX(-50%);background:#333;color:#fff;padding:8px 18px;border-radius:6px;z-index:60;max-width:min(80vw,640px);box-shadow:0 4px 14px #0003;text-align:center;animation:toast-in .18s ease-out}
 @keyframes toast-in{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translate(-50%,0)}}
 .toast.err{background:var(--err)}
+.update-bar{position:sticky;top:52px;z-index:19;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 20px;background:#fff4d6;border-bottom:1px solid #e8c766;color:#5a4300}
+.update-bar span{flex:1;min-width:240px}
 .std-table{border-collapse:collapse;font-size:12px}.std-table td,.std-table th{border:1px solid var(--line);padding:3px 8px;text-align:center}
 .std-table tr.hit td{background:#fff3c4;font-weight:600}
 .checklist h4{margin:12px 0 4px}.checklist ul{margin:0;padding-left:20px;max-height:180px;overflow:auto}
