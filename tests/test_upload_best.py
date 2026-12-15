@@ -103,7 +103,7 @@ def test_template_layout(env):
     assert not any("状态" in h or h.startswith("课程成绩") for h in head)  # 状态并入成绩列
     ex = [c.value for c in ws[2]]
     assert ex == ["示例", "示例", "男", "3'40\"（也可写 3:40、340）", "230", "51.25（0—60分，最多两位小数）",
-                  "8.5（0—10分，可到0.5分）"]
+                  "8.25（0—10分，最多两位小数）"]
     assert ws.cell(row=2, column=1).fill.fill_type is None and not ws.cell(row=2, column=4).font.italic
     assert ws.freeze_panes is None
     body = {r[0].value: [c.value for c in r] for r in ws.iter_rows(min_row=3, max_row=2 + len(NOS))}

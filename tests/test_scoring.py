@@ -202,7 +202,19 @@ def test_skill_two_decimals_rejects(text):
         s.score_parse_simple(text, 0, 60, "运动技能评定", decimals=2)
 
 
-def test_regular_keeps_half_step():
-    assert s.score_parse_simple("8.5", 0, 10, "平时成绩") == 8.5
+@pytest.mark.parametrize("text,val", [("8.25", 8.25), ("8.5", 8.5), ("9", 9), ("0.05", 0.05), ("10", 10)])
+def test_regular_two_decimals(text, val):
+    assert s.score_parse_simple(text, 0, 10, "平时成绩", decimals=2) == val
+
+
+@pytest.mark.parametrize("text", ["8.255", "10.01", "-1"])
+def test_regular_two_decimals_rejects(text):
     with pytest.raises(s.ParseError):
-        s.score_parse_simple("8.25", 0, 10, "平时成绩")
+        s.score_parse_simple(text, 0, 10, "平时成绩", decimals=2)
+
+
+def test_total_with_two_decimal_regular():
+    cfg = s.default_config("fall")
+    out = s.compute_row(gender="M", band="12", config=cfg,
+                        values={"a_raw": 170, "b_raw": 273, "skill": 55.25, "regular": 8.35})
+    assert out["total"] == 95.0  # 31.4＋55.25＋8.35＝95.00
