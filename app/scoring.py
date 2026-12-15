@@ -20,6 +20,9 @@ ITEM_GENDER = {
 }
 TIME_ITEMS = {"run1000", "run800", "run50"}
 BONUS_ITEMS = {"run1000", "run800", "pull_up", "sit_up"}  # 加分只适用于耐力跑与引体向上/仰卧起坐
+# 耐力跑 0—10 分平滑过渡（学校口径，国标表本身没有）：慢于10分档后每慢这么多秒扣1分，扣到0分为止。
+# 其他项目仍按国标，低于10分档记0分。
+SMOOTH_STEP = {"run1000": 5, "run800": 5}
 
 STATUSES = ["正常", "免测", "缓测", "课上未测", "违纪"]
 ZERO_STATUSES = {"课上未测", "违纪"}
@@ -184,6 +187,13 @@ def item_score(item: str, gender: str, band: str, raw: float, version: str = DEF
         lowest = table[-1]
         res["next_gap"] = round(abs(val - lowest[band]), 1)
         res["next_score"] = lowest["score"]
+        step = SMOOTH_STEP.get(item)
+        if step:
+            # 计入课程的分：国标分仍是0，另算平滑分。用十进制算，免得压线的被浮点误差多扣一分
+            over = Decimal(str(val)) - Decimal(str(lowest[band]))
+            n = int((over / step).to_integral_value(rounding="ROUND_CEILING"))  # 慢了几个“5秒”
+            res["smooth_step"] = step
+            res["course_score"] = float(max(0, lowest["score"] - n))
         return res
     lv = table[hit]
     res.update(score=float(lv["score"]), threshold=lv[band], level_score=lv["score"])
@@ -211,13 +221,21 @@ def item_score(item: str, gender: str, band: str, raw: float, version: str = DEF
     return res
 
 
+def course_score(res: dict) -> float:
+    """计入课程成绩的单项分：耐力跑10分档以下用平滑分，其余同国标分（含加分）。"""
+    return res.get("course_score", res["total"])
+
+
 def describe(res: dict) -> str:
     """单元格下方的浅色提示：命中档位与距上一档差距。"""
     if res is None:
         return ""
     unit = "秒" if res["item"] in TIME_ITEMS else res["unit"]
     if res["below_min"]:
-        return f"低于最低档，距10分档差{res['next_gap']:g}{unit}"
+        txt = f"低于最低档，距10分档差{res['next_gap']:g}{unit}"
+        if res.get("smooth_step"):
+            txt += f"；计入课程{res['course_score']:g}分"
+        return txt
     txt = f"{res['level_score']}分档"
     if res["bonus"]:
         txt += f"，含加分+{res['bonus']:g}分"
@@ -236,8 +254,9 @@ def compute_row(*, gender: str | None, band: str | None, config: dict, values: d
              "skill_weight": 0.6, "regular_weight": 0.1}
     values: {"a_raw": float|None, "a_status": str, "b_raw":..., "b_status":..., "skill":..., "regular":...}
     """
-    out = {"slots": {}, "subtotal": None, "total": None, "issues": [], "complete": True}
+    out = {"slots": {}, "subtotal": None, "course_subtotal": None, "total": None, "issues": [], "complete": True}
     sub = Decimal("0")
+    csub = Decimal("0")  # 计入课程的体测小计：耐力跑用平滑分，其余同国标
     # 体测小计只在参与它的每一项都“定了”时才出数：填了成绩，或标了免测／课上未测／违纪等特殊情况。
     # 有一项还空着、或标了缓测（按缺项处理），整个小计就不算，避免只加已填的那几项得出偏小的数。
     sub_ready = True
@@ -247,7 +266,7 @@ def compute_row(*, gender: str | None, band: str | None, config: dict, values: d
         status = values.get(f"{k}_status") or "正常"
         raw = values.get(f"{k}_raw")
         info = {"item": item, "status": status, "result": None, "score": None, "folded": None,
-                "hint": "", "display": None}
+                "course_score": None, "course_folded": None, "hint": "", "display": None}
         if status == "免测":
             info["display"] = "免测"
         elif status == "缓测":
@@ -256,6 +275,7 @@ def compute_row(*, gender: str | None, band: str | None, config: dict, values: d
             sub_ready = False
         elif status in ZERO_STATUSES:
             info["score"], info["folded"], info["display"] = 0.0, 0.0, status
+            info["course_score"], info["course_folded"] = 0.0, 0.0
         elif raw is None:
             out["complete"] = False
             sub_ready = False
@@ -270,11 +290,15 @@ def compute_row(*, gender: str | None, band: str | None, config: dict, values: d
             info["folded"] = d2(r["total"] * slot["weight"])
             info["hint"] = describe(r)
             sub += Decimal(str(info["folded"]))
+            info["course_score"] = course_score(r)
+            info["course_folded"] = d2(info["course_score"] * slot["weight"])
+            csub += Decimal(str(info["course_folded"]))
             if r["below_min"]:
                 out["issues"].append(f"{slot.get('label', k)}低于最低档")
         out["slots"][k] = info
     if sub_ready and config["slots"]:
         out["subtotal"] = d2(float(sub))
+        out["course_subtotal"] = d2(float(csub))
     skill, regular = values.get("skill"), values.get("regular")
     course = values.get("course_status") or "正常"
     out["course_status"] = course
@@ -283,10 +307,10 @@ def compute_row(*, gender: str | None, band: str | None, config: dict, values: d
         return out
     if skill is None or regular is None:
         out["complete"] = False
-    # 总成绩同样要四项都齐（体测小计＋运动技能＋平时成绩）才出数
+    # 总成绩同样要四项都齐（计入课程的体测小计＋运动技能＋平时成绩）才出数
     if sub_ready and config["slots"] and skill is not None and regular is not None:
         # 用十进制相加，免得 0.05 这类边界被浮点误差舍错
-        out["total"] = d1(float(sum(Decimal(str(x)) for x in (out["subtotal"] or 0, skill, regular))))
+        out["total"] = d1(float(sum(Decimal(str(x)) for x in (out["course_subtotal"] or 0, skill, regular))))
     return out
 
 

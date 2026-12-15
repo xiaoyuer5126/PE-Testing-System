@@ -165,12 +165,14 @@ def test_course_status_and_pe_submit(env):
     # 教师导出：照网页列顺序，课程特殊情况的总成绩格写状态
     wb = openpyxl.load_workbook(io.BytesIO(t.get(f"/api/classes/{cid}/export?sort=no").content))
     ws = wb["成绩"]
-    assert [c.value for c in ws[1]] == ["序号", "学号", "性别", "姓名", "总成绩", "1000米跑/800米跑", None,
-                                        "立定跳远", None, "体测小计", "运动技能", "平时成绩"]
+    assert [c.value for c in ws[1]] == ["序号", "学号", "性别", "姓名", "总成绩", "1000米跑/800米跑", None, None,
+                                        "立定跳远", None, "体测小计", "体测小计（计入课程）", "运动技能", "平时成绩"]
+    assert [c.value for c in ws[2]][5:10] == ["成绩", "得分", "计入课程得分", "成绩", "得分"]
     body = [[c.value for c in row] for row in ws.iter_rows(min_row=3)]
     assert [x[1] for x in body] == sorted(x[1] for x in body)
     r3 = next(x for x in body if x[1] == "2027100003")
     assert r3[4] == "缓考" and r3[5] == "3'50\""
+    assert r3[7] == r3[6]  # 10分档以上，计入课程的分同国标分
 
     # 全校体测成绩表
     x = admin.get(f"/api/admin/semesters/{sid}/export-pe")

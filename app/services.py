@@ -165,7 +165,8 @@ def build_row(seq, e: Enrollment, stu: Student | None, snap: StandardSnapshot | 
         "info_error": e.info_error, "info_error_resolved": bool(e.info_error_resolved), "flags": flags,
         "course_status": values["course_status"],
         "values": values,
-        "display": {}, "subtotal": comp["subtotal"], "total": comp["total"], "complete": comp["complete"],
+        "display": {}, "subtotal": comp["subtotal"],
+        "course_subtotal": comp["course_subtotal"], "total": comp["total"], "complete": comp["complete"],
         "issues": issues, "sudden": sudden,
         "updated_by": rec.updated_by if rec else "", "updated_at": rec.updated_at.isoformat() if rec and rec.updated_at else None,
     }
@@ -177,6 +178,7 @@ def build_row(seq, e: Enrollment, stu: Student | None, snap: StandardSnapshot | 
             ("" if values.get(f"{k}_raw") is None else f"{values.get(f'{k}_raw'):g}"),
             "status": info["status"], "status_display": info["display"],
             "score": info["score"], "bonus": r["bonus"] if r else 0, "folded": info["folded"],
+            "course_score": info["course_score"], "course_folded": info["course_folded"],
             "hint": info["hint"], "level": scoring.level_name(r["score"]) if r else None,
             "below_min": r["below_min"] if r else False,
             "explain": explain(info, r, cfg, k),
@@ -198,7 +200,7 @@ def explain(info, r, cfg, k):
              f"评分表：{scoring.item_label(r['item'])}·{'男' if r['gender'] == 'M' else '女'}·"
              f"{band_label(r['band'])}·{r['version']}"]
     if r["below_min"]:
-        steps.append("命中档位：低于最低档（10分档），单项得分记0分")
+        steps.append("命中档位：低于最低档（10分档），国标单项得分记0分")
     else:
         th = scoring.fmt_raw(r["item"], r["threshold"])
         steps.append(f"命中档位：{r['level_score']}分档（阈值 {th}）")
@@ -206,6 +208,10 @@ def explain(info, r, cfg, k):
     if r.get("bonus"):
         steps.append(f"加分：超出100分档 {r.get('bonus_diff', 0):g}{unit} → +{r['bonus']:g}分")
     steps.append(f"折算分：{r['total']:g} × {slot['weight'] * 100:g}% = {info['folded']:.2f}")
+    if r.get("smooth_step"):
+        steps.append(f"计入课程：慢于10分档后每慢{r['smooth_step']}秒扣1分、扣到0分为止，"
+                     f"得{r['course_score']:g}分；× {slot['weight'] * 100:g}% = {info['course_folded']:.2f}，"
+                     "课程总成绩用这个分，上报仍用国标分")
     return steps
 
 
@@ -354,7 +360,8 @@ def _slot_summ(info):
 
 def _summ(comp):
     return {"slots": {k: _slot_summ(v) for k, v in comp["slots"].items()},
-            "subtotal": comp["subtotal"], "total": comp["total"], "complete": comp["complete"]}
+            "subtotal": comp["subtotal"],
+        "course_subtotal": comp["course_subtotal"], "total": comp["total"], "complete": comp["complete"]}
 
 
 def preview_rows(db: Session, c: TeachingClass, sem: Semester, changes: list[dict]) -> dict:

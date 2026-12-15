@@ -867,7 +867,7 @@ def standard_table(item: str, u: User = Depends(current_user), version: str = "G
     it = std["items"][item]
     return {"name": it["name"], "unit": it["unit"], "direction": it["direction"], "tables": it["tables"],
             "bonus": it.get("bonus"), "version": version, "standard_name": std["name"],
-            "time": item in scoring.TIME_ITEMS}
+            "time": item in scoring.TIME_ITEMS, "smooth_step": scoring.SMOOTH_STEP.get(item)}
 
 
 # ================================================================= 管理端：导入
