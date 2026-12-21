@@ -81,6 +81,24 @@ def test_smoothing_flows_into_total():
     assert row["subtotal"] == row["course_subtotal"] == 8.0 and row["total"] == 67.0
 
 
+
+def test_page_shows_course_score_and_keeps_national_for_reference():
+    # 网页得分格、体测小计格显示计入课程的分；国标分留在计算过程和悬停提示里
+    from pathlib import Path
+    from app import services
+    cfg = s.default_config("autumn")
+    row = s.compute_row(gender="M", band="12", config=cfg,
+                        values={"a_raw": 381, "b_raw": 248, "skill": 50, "regular": 9})
+    a = row["slots"]["a"]
+    steps = services.explain(a, a["result"], cfg, "a")
+    assert "国标单项得分记0分" in steps[2]
+    assert steps[-1].startswith("计入课程：") and "得8分" in steps[-1] and "用于上报" in steps[-1]
+    js = Path(__file__).resolve().parent.parent.joinpath("app/static/app.js").read_text(encoding="utf-8")
+    assert "course-sc" not in js  # 去掉了“课 X”小字
+    assert "const cs = s.course_score ?? s.score;" in js
+    assert "const cs = r.course_subtotal ?? r.subtotal;" in js
+    assert "国标分 ${fmt(s.score, 0)}（上报用）" in js and "国标小计 ${fmt(r.subtotal, 2)}（上报用）" in js
+
 def test_bonus_running():
     # 男生大一大二 100分档 3'17"（197秒），快 27 秒 → ≥26 秒对应加 7 分
     r = s.item_score("run1000", "M", "12", 170)

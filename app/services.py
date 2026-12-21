@@ -211,7 +211,7 @@ def explain(info, r, cfg, k):
     if r.get("smooth_step"):
         steps.append(f"计入课程：慢于10分档后每慢{r['smooth_step']}秒扣1分、扣到0分为止，"
                      f"得{r['course_score']:g}分；× {slot['weight'] * 100:g}% = {info['course_folded']:.2f}，"
-                     "课程总成绩用这个分，上报仍用国标分")
+                     "页面上的得分和体测小计、课程总成绩都用这个分；国标单项得分0分用于上报")
     return steps
 
 
