@@ -363,7 +363,7 @@ function renderClass(C) {
       <th rowspan="2" class="sticky2">学号</th><th rowspan="2">性别</th><th rowspan="2" class="opt">学院</th><th rowspan="2" class="opt">年级/标准档</th>
       <th rowspan="2">姓名</th><th rowspan="2">总成绩</th>
       ${["a", "b"].map((k) => `<th colspan="2">${esc(itemName(k))}<span class="qm" data-std="${k}" title="查看评分表与加分规则">?</span></th>`).join("")}
-      <th rowspan="2" title="国标体测小计（上报用）。标“课”的是计入课程成绩的小计，耐力跑10分档以下按每慢5秒扣1分算">体测小计</th><th rowspan="2">姓名</th><th rowspan="2">运动技能</th><th rowspan="2">平时成绩</th><th rowspan="2"></th>
+      <th rowspan="2" title="计入课程成绩的体测小计，总成绩按它算。耐力跑10分档以下按每慢5秒扣1分算，和国标小计不同时鼠标悬停可看国标小计（上报用）">体测小计</th><th rowspan="2">姓名</th><th rowspan="2">运动技能</th><th rowspan="2">平时成绩</th><th rowspan="2"></th>
     </tr><tr>${["a", "b"].map(() => `<th>成绩</th><th>得分</th>`).join("")}</tr></thead>
     <tbody></tbody></table></div>`;
   paintLockState(C); paintSaveState(C);
@@ -416,6 +416,13 @@ function renderRows(C) {
   tb.innerHTML = sortedRows(C).filter((r) => rowVisible(C, r)).map((r, i) => rowHtml(C, r, i + 1)).join("") || `<tr><td colspan="24" class="muted" style="padding:20px">没有符合条件的学生</td></tr>`;
   stickGridHead();
 }
+// 体测小计格显示计入课程的小计（总成绩按它算）；和国标小计不同时，国标小计（上报用）写在悬停提示里
+function subtotalCell(r) {
+  const cs = r.course_subtotal ?? r.subtotal;
+  const diff = r.subtotal !== null && r.subtotal !== undefined && cs !== r.subtotal;
+  return `<td class="lock num${diff ? " smooth" : ""}"${diff ? ` title="计入课程的体测小计，总成绩按它算；国标小计 ${fmt(r.subtotal, 2)}（上报用）"` : ""}><b>${fmt(cs, 2)}</b></td>`;
+}
+
 function rowHtml(C, r, no) {
   const ed = C.d.editable;
   const v = r.values;
@@ -440,11 +447,14 @@ function rowHtml(C, r, no) {
   };
   const scoreCell = (k) => {
     const s = r.display[k];
-    let sc = s.score === null ? "" : `${fmt(s.score, s.score % 1 ? 1 : 0)}${s.bonus ? `<span class="bonus" title="含加分">+${s.bonus}</span>` : ""}`;
-    // 耐力跑10分档以下：格里的是国标分（上报用），旁边标出计入课程成绩的平滑分
-    if (s.course_score !== null && s.course_score !== undefined && s.course_score !== s.score)
-      sc += `<span class="course-sc" title="计入课程成绩的分：10分档以下每慢5秒扣1分。国标分（上报用）是 ${fmt(s.score, 0)}">课${fmt(s.course_score, 0)}</span>`;
-    return `<td class="lock num score-cell" data-ex="${r.enrollment_id}:${k}" title="${s.folded !== null && s.folded !== undefined ? `折算分 ${fmt(s.folded, 2)}，点击看计算过程` : "点击看计算过程"}">${sc}</td>`;
+    // 格里显示计入课程成绩的分。耐力跑10分档以下两份数不同，国标分（上报用）放在悬停提示和计算过程里
+    const cs = s.course_score ?? s.score;
+    const smooth = s.score !== null && cs !== s.score;
+    const cf = s.course_folded ?? s.folded;
+    const sc = cs === null ? "" : `${fmt(cs, cs % 1 ? 1 : 0)}${s.bonus ? `<span class="bonus" title="含加分">+${s.bonus}</span>` : ""}`;
+    const tip = [smooth ? `计入课程的分（10分档以下每慢5秒扣1分）；国标分 ${fmt(s.score, 0)}（上报用）` : "",
+      cf !== null && cf !== undefined ? `折算分 ${fmt(cf, 2)}` : "", "点击看计算过程"].filter(Boolean).join("，");
+    return `<td class="lock num score-cell${smooth ? " smooth" : ""}" data-ex="${r.enrollment_id}:${k}" title="${tip}">${sc}</td>`;
   };
   const flags = [];
   if (r.pending) flags.push(`<span class="tag warn" title="${esc(r.pending_reasons.join("；"))}">待确认</span>`);
@@ -458,7 +468,7 @@ function rowHtml(C, r, no) {
     <td class="lock opt">${r.grade_num ? `大${r.grade_num}` : ""} ${esc(r.band_label)}</td>
     <td class="lock">${esc(r.name)} ${flags.join(" ")}</td><td class="lock num"><b>${r.course_status && r.course_status !== "正常" ? esc(r.course_status) : fmt(r.total, 1)}</b></td>
     ${cell("a_raw")}${scoreCell("a")}${cell("b_raw")}${scoreCell("b")}
-    <td class="lock num"><b>${fmt(r.subtotal, 2)}</b>${r.course_subtotal !== null && r.course_subtotal !== undefined && r.course_subtotal !== r.subtotal ? `<span class="course-sc" title="计入课程成绩的体测小计（耐力跑用平滑分），总成绩按它算。左边是国标小计（上报用）">课${fmt(r.course_subtotal, 2)}</span>` : ""}</td><td class="lock">${esc(r.name)}</td>${cell("skill")}${cell("regular")}
+    ${subtotalCell(r)}<td class="lock">${esc(r.name)}</td>${cell("skill")}${cell("regular")}
     <td class="lock"><button class="link rowMenu" data-e="${r.enrollment_id}">更多</button></td></tr>`;
 }
 
@@ -742,7 +752,7 @@ async function showStandard(C, k) {
       if (t.bonus && t.bonus[g]) html += `<p class="small">加分规则：成绩优于100分档后，${t.direction === "low" ? "每减少" : "每超过"}下列${t.time ? "秒数" : "次数"}对应加分（单项目最高加10分）：<br>${t.bonus[g].map((b) => `+${b.bonus}分：${b["12"]}${t.time ? "秒" : "次"}`).join("；")}</p>`;
       else html += `<p class="small muted">该项目不设加分。</p>`;
       html += t.smooth_step
-        ? `<p class="small">慢于10分档后，每慢${t.smooth_step}秒扣1分，扣到0分为止（比10分档慢${t.smooth_step}秒以内得9分，慢${t.smooth_step * 9}秒以上得0分）。</p>`
+        ? `<p class="small">计入课程成绩时，慢于10分档后每慢${t.smooth_step}秒扣1分，扣到0分为止（比10分档慢${t.smooth_step}秒以内得9分，慢${t.smooth_step * 9}秒以上得0分）。页面上的得分和体测小计显示的就是这个分；国标仍记0分，用于上报，鼠标悬停得分格或点开计算过程可以看到。</p>`
         : `<p class="small muted">成绩低于10分档记0分。</p>`;
     }
   }
